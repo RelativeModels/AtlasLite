@@ -14,7 +14,7 @@ partial class Atlas
     {
         await Task.Delay(300);
         target.UpdateLayout();
-        var content=(FrameworkElement)target.Content;
+        var content=(FrameworkElement)VisualTreeHelper.GetChild(target,0);
         var bmp=new RenderTargetBitmap((int)content.ActualWidth,(int)content.ActualHeight,96,96,PixelFormats.Pbgra32);
         bmp.Render(content);
         var png=new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bmp));
@@ -23,6 +23,18 @@ partial class Atlas
     async Task Check()
     {
         void Assert(bool ok,string why) { if(!ok) throw new Exception(why); }
+        string live=Environment.GetEnvironmentVariable("ATLAS_TEST_MODEL");
+        if(live=="smollm2:135m")
+        {
+            string progress="";
+            await Pull(live,x=>progress=x);
+            Assert(Ready && opt.Model==live,progress);
+            draft.Text="In one sentence, what is a rainbow?";
+            await Submit();
+            Assert(turns.Count==2 && !turns[1].Failed && turns[1].Text.Length>0,turns.LastOrDefault()?.Note??"No reply");
+            await Shot(window,"live");
+            return;
+        }
         await Scan();
         await Task.WhenAll(wakeTask,capabilities);
         Assert(Ready && vision && loaded.Contains(opt.Model),"Model scan or preload failed");

@@ -1,0 +1,34 @@
+name: Ollama integration
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  chat:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build -c Release
+      - name: Test with a local CPU model
+        shell: pwsh
+        run: |
+          curl.exe --fail --silent --show-error -L --retry 2 -o runtime.zip https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-windows-amd64.zip
+          if ((Get-FileHash runtime.zip).Hash -ne '29af00634c3e9122d0c48bc4973b96b5a1fd62ce359b0a25043c36c522bfc891') { throw 'Wrong archive' }
+          mkdir runtime
+          tar -xf runtime.zip -C runtime
+          $server = Start-Process .\runtime\ollama.exe -ArgumentList 'serve' -PassThru
+          try {
+            Start-Sleep 5
+            if ($server.HasExited) { throw 'Server did not start' }
+            Copy-Item bin/Release/net48/AtlasLite.exe .
+            $app = Start-Process .\AtlasLite.exe -ArgumentList '--self-test' -PassThru -Environment @{ ATLAS_TEST_MODEL = 'smollm2:135m' }
+            if (!$app.WaitForExit(360000)) { $app.Kill(); throw 'Test timed out' }
+            if ($app.ExitCode -ne 0) { Get-Content test-error.txt; throw 'Test failed' }
+          } finally { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Live
+          path: live.png

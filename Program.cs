@@ -28,7 +28,7 @@ partial class Atlas
             }
         };
         var app = new Application();
-        bool test = args.Contains("--self-test");
+        bool test = args.Contains("--self-test") && Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true";
         try
         {
             var atlas = new Atlas(test);
