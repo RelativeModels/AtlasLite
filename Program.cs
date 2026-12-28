@@ -59,6 +59,7 @@ partial class Atlas
 
     public class Options
     {
+        public string Folder="", DriveId="";
         public string Host = "http://127.0.0.1:11434", Model = "", Theme = "Dark", Sleep = "auto", Instructions = "";
         public int Size = 16, Context, Limit = 2048, Style;
         public bool Quick = true, Stats, Preload = true;
@@ -149,7 +150,16 @@ partial class Atlas
         send.Click += async (_,e) => { if (reply != null) reply.Cancel(); else await Submit(); };
         B("NewChat").Click += (_,e) => Reset();
         B("CancelEdit").Click += (_,e) => ClearDraft();
-        B("Setup").Click += (_,e) => Settings();
+        B("Setup").Click += async (_,e) =>
+        {
+            if(installing!=null) { installing.Cancel(); return; }
+            if(online) { Downloads(); return; }
+            if(!Local) { Settings(); return; }
+            if(!Available || !Managed) await Configure(window);
+            else if(Installed()==null) await Install();
+            else await Scan(true);
+            if(online && models.Count==0 && !closed) Downloads();
+        };
         B("Prefs").Click += (_,e) => Settings();
         B("Models").Click += (_,e) => Picker();
         B("StyleChoice").Click += (_,e) =>
@@ -204,21 +214,31 @@ partial class Atlas
             if (draft.IsKeyboardFocusWithin && e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.None)
             { e.Handled=true; await Submit(); }
         };
-        window.Closed += (_,e) => { closed=true; timer.Stop(); reply?.Cancel(); warming?.Cancel(); pulling?.Cancel(); Save(); };
+        window.Closed += (_,e) => { closed=true; timer.Stop(); installing?.Cancel(); StopServer(); reply?.Cancel(); warming?.Cancel(); pulling?.Cancel(); Save(); };
         timer.Tick += async (_,e) =>
         {
             ticks++;
-            Waiting();
+            DriveCheck(); Waiting();
             if (ticks%5==0) await Running();
-            if (ticks%20==0 && reply==null && pulling==null) await Scan();
+            if (ticks%20==0 && reply==null && pulling==null && installing==null && Available) await Scan(Managed && !online && Installed()!=null);
         };
         Update();
     }
     async Task Start()
     {
         draft.Focus();
-        await Scan(true);
-        if(!closed) timer.Start();
+        if(Local && !Managed)
+        {
+            if(!Storage(window)) { window.Close(); return; }
+            if(Installed()==null) await Install(); else await Scan(true);
+        }
+        else if(!Available) Update();
+        else await Scan(true);
+        if(!closed)
+        {
+            timer.Start();
+            if(online && models.Count==0) Downloads();
+        }
     }
     void Resize(int size)
     {
@@ -238,9 +258,12 @@ partial class Atlas
         System.Windows.Automation.AutomationProperties.SetName(send,(string)send.ToolTip);
         B("Models").IsEnabled=!busy;
         Show("Setup",!Ready && !scanning);
-        T("Status").Text=warming!=null?"Waking model…":scanning&&!online?"Connecting to Ollama…":"";
+        B("Setup").Content=installing!=null?"Cancel download":online?"Download a model":!Local?"Ollama setup":
+            !Available?"Check model storage":Installed()==null?"Download Ollama ("+(Arm?"468 MB":"1.8 GB")+")":"Reconnect";
+        T("Status").Text=scanning&&!online?"Starting Ollama…":online?"":!Available?"Model drive disconnected · "+opt.Folder:
+            setupStatus!=""?setupStatus:serverError;
         Show("Status",T("Status").Text!="");
-        T("Wake").Text=warming!=null?"Waking…":"";
+        T("Wake").Text=warming!=null?"Waking…":pulling!=null?"Downloading…":!online && turns.Count>0?"Offline":"";
         T("Headline").Text=warming!=null?"Waking model…":"What’s on your mind?";
         if (warming!=null) Show("Status",false);
     }

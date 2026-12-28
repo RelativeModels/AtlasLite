@@ -36,7 +36,7 @@ partial class Atlas
     async Task<J> Api(string path,object body=null,int seconds=6,CancellationToken cancel=default,Action<J> receive=null)
     {
         using(var limit=CancellationTokenSource.CreateLinkedTokenSource(cancel))
-        using(var request=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,opt.Host+"/api/"+path))
+        using(var request=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,Endpoint+"/api/"+path))
         {
             limit.CancelAfter(TimeSpan.FromSeconds(seconds));
             if(body!=null) request.Content=new StringContent(json.Serialize(body),Encoding.UTF8,"application/json");
@@ -89,8 +89,11 @@ partial class Atlas
         string display=Regex.Replace(name.Split('/').Last().Split(':')[0],@"(?i)\b\d+(\.\d+)?b\b","").Replace('-',' ').Replace('_',' ');
         display=Regex.Replace(display,@"(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])"," ");
         display=Regex.Replace(display,@"\b\w+",m=>Regex.IsMatch(m.Value,"^(gpt|oss|lfm|glm|gguf)$")?m.Value.ToUpperInvariant():char.ToUpper(m.Value[0])+m.Value.Substring(1));
-        return new ModelInfo { name=name, Display=display.Trim().Length>0?display.Trim():name, Params=Get(details,"parameter_size"),
-            Quant=Get(details,"quantization_level"), GB=gb, Fit=ratio<=.65?0:ratio<=1?1:ratio<=1.2?2:3 };
+        string parameters=Get(details,"parameter_size"), quant=Get(details,"quantization_level");
+        if(parameters=="") parameters=Regex.Match(name,@"(?i)\b\d+(?:\.\d+)?b\b").Value.ToUpperInvariant();
+        if(quant=="" || quant=="unknown") quant=Regex.Match(name,@"(?i)\bI?Q\d+[_A-Z0-9]*").Value.ToUpperInvariant();
+        return new ModelInfo { name=name, Display=display.Trim().Length>0?display.Trim():name, Params=parameters,
+            Quant=quant, GB=gb, Fit=ratio<=.65?0:ratio<=1?1:ratio<=1.2?2:3 };
     }
     async Task Scan(bool launch=false)
     {
@@ -99,22 +102,15 @@ partial class Atlas
         var old=Ready?opt.Model:"";
         try
         {
-            J data;
-            try { data=await Api("tags"); }
-            catch when(launch && !testing && opt.Host=="http://127.0.0.1:11434")
-            {
-                string exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Ollama","ollama app.exe");
-                if(!File.Exists(exe)) throw;
-                Process.Start(new ProcessStartInfo(exe){UseShellExecute=false});
-                await Task.Delay(2400);
-                data=await Api("tags");
-            }
+            if(launch && Managed && Available) await StartServer();
+            var data=await Api("tags");
+            serverError=""; setupStatus="";
             var found=Items(data).Where(r=>Get(r,"name")!="").Select(Parse).OrderBy(m=>m.Fit).ThenBy(m=>m.Display).ToList();
             online=true;
             models.Clear(); models.AddRange(found);
             if(!Ready && models.Count>0 && reply==null) opt.Model=models[0].name;
         }
-        catch { online=false; }
+        catch(Exception ex) { online=false; serverError=ex.Message; }
         finally { scanning=false; Update(); }
         if(old!=opt.Model || launch || !Ready) Choose(opt.Model);
         await Running();
@@ -135,7 +131,7 @@ partial class Atlas
         Update(); Save();
         if(!Ready || closed) return;
         capabilities=Inspect(name,id);
-        if(prepare && opt.Preload && opt.Sleep!="0s" && !name.ToLowerInvariant().Contains("cloud") && !loaded.Contains(name))
+        if(prepare && Local && opt.Preload && opt.Sleep!="0s" && !name.ToLowerInvariant().Contains("cloud") && !loaded.Contains(name))
             wakeTask=Wake(name,id);
     }
     Task capabilities=Task.CompletedTask;
@@ -181,7 +177,7 @@ partial class Atlas
         if(pulling!=null || string.IsNullOrWhiteSpace(name)) return;
         using(var token=new CancellationTokenSource())
         {
-            pulling=token;
+            pulling=token; Update();
             progress("Starting download…");
             try
             {
@@ -193,7 +189,7 @@ partial class Atlas
                 await Scan();
             }
             catch(Exception ex) { progress(token.IsCancellationRequested?"Download stopped.":ex.Message); }
-            finally { pulling=null; }
+            finally { pulling=null; Update(); }
         }
     }
 }

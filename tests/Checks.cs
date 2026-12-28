@@ -26,6 +26,10 @@ partial class Atlas
         string live=Environment.GetEnvironmentVariable("ATLAS_TEST_MODEL");
         if(live=="smollm2:135m")
         {
+            string path=Path.Combine(Path.GetTempPath(),"Atlas Windows Test","Models");
+            SelectFolder(path);
+            await Install();
+            Assert(online && Managed,"Runtime setup: "+setupStatus+" "+serverError);
             string progress="";
             await Pull(live,x=>progress=x);
             Assert(Ready && opt.Model==live,progress);
@@ -33,6 +37,13 @@ partial class Atlas
             await Submit();
             Assert(turns.Count==2 && !turns[1].Failed && turns[1].Text.Length>0,turns.LastOrDefault()?.Note??"No reply");
             await Shot(window,"live");
+            Assert(Directory.EnumerateFiles(Path.Combine(path,"blobs")).Any(),"Model saved outside selection");
+            StopServer();
+            online=false;
+            await Scan(true);
+            Assert(Ready,"Restart did not reuse model folder: "+serverError);
+            await wakeTask;
+            StopServer();
             return;
         }
         await Scan();
@@ -64,6 +75,8 @@ partial class Atlas
             open();
             if(failure!=null) throw failure;
         }
+        Dialog(()=>Storage(window),"storage");
+        Dialog(Downloads,"downloads");
         Dialog(()=>Picker(),"picker");
         Dialog(Settings,"settings");
         Assert(ReadFile("test.pdf").Text.Contains("Atlas"),"PDF");

@@ -80,10 +80,10 @@ partial class Atlas
         var list=new StackPanel();
         var heading=new StackPanel();
         heading.Children.Add(Label("Choose a model",false,17));
-        heading.Children.Add(Label("Ollama server manages model storage",true,12));
+        heading.Children.Add(Label(StorageLabel,true,12));
         heading.Children.Add(Label($"Estimated fit for your {Ram:F0} GB PC",true,12));
         void Top(UIElement item) { DockPanel.SetDock(item,Dock.Top); content.Children.Add(item); }
-        Top(Line(heading,Row(Sleep(),Icon("\uE72C","Refresh models",async()=>{ await Scan(); Draw(); }))));
+        Top(Line(heading,Row(Btn("Download",()=>{sheet.Close(); Downloads();}),Sleep(),Icon("\uE72C","Refresh models",async()=>{ await Scan(); Draw(); }))));
         var searchGrid=new Grid { Margin=new Thickness(0,8,0,10) };
         searchGrid.Children.Add(search);
         hint.Margin=new Thickness(9,0,0,0); hint.IsHitTestVisible=false; searchGrid.Children.Add(hint);
@@ -175,30 +175,40 @@ partial class Atlas
         }
         void Server()
         {
+            var storage=Card("Model storage");
+            var change=Btn("Change folder…",async()=>{ await Configure(sheet); if(sheet.IsVisible) Tab(0); });
+            change.IsEnabled=reply==null && pulling==null && installing==null && !scanning;
+            storage.Children.Add(Line(Label(StorageLabel,true,13),change));
+            var download=Btn("Download models…",()=>{ sheet.Close(); Downloads(); });
+            download.IsEnabled=online;
+            storage.Children.Add(download);
             var panel=Card("Server");
-            var host=Field(opt.Host);
+            var host=Field(Managed?"":opt.Host);
+            host.ToolTip="Optional remote Ollama address. Leave empty for local storage.";
             var state=Label(online?"Connected  ·  "+models.Count+" models":"Ollama is offline",true,13);
             var connect=Btn("Connect",async()=>{
                 string value=host.Text.Trim().TrimEnd('/');
+                if(value=="") value="http://127.0.0.1:11434";
                 if(!ValidHost(value)) { state.Text="Enter an HTTP or HTTPS server address."; return; }
                 if(reply!=null || pulling!=null || scanning) { state.Text="Wait for the current request to finish."; return; }
                 if(value!=opt.Host)
                 {
                     if((turns.Count>0 || files.Count>0 || draft.Text!="") && MessageBox.Show(sheet,
                         "Changing servers clears this chat and draft. Continue?","Atlas",MessageBoxButton.YesNo)!=MessageBoxResult.Yes) return;
-                    Reset(); warming?.Cancel(); revision++; opt.Host=value; opt.Model=""; models.Clear(); loaded.Clear(); online=false; Save();
+                    Reset(); StopServer(); warming?.Cancel(); revision++; opt.Host=value; opt.Model=""; models.Clear(); loaded.Clear(); online=false; Save();
                 }
-                state.Text="Connecting…"; await Scan(true);
+                if(Local && !Managed) await Configure(sheet);
+                else { state.Text="Connecting…"; await Scan(true); }
                 if(sheet.IsVisible) Tab(0);
             });
+            panel.Children.Add(Label(Managed?"Atlas runs Ollama locally. Enter an address to switch to a remote server.":"Address",true,12));
             panel.Children.Add(Line(host,connect)); panel.Children.Add(state);
             panel.Children.Add(Label("A remote server receives your messages and attachments. Connect only to a server you trust.",true,12));
-            if(!online) panel.Children.Add(Btn("Get Ollama for Windows",()=>{
-                try { Process.Start(new ProcessStartInfo("https://ollama.com/download/windows"){UseShellExecute=true}); }
-                catch { state.Text="Visit ollama.com/download/windows"; }
+            if(Managed && !online && Available && Installed()==null) panel.Children.Add(Btn("Download Ollama",async()=>{
+                sheet.Close(); await Install();
             }));
             var library=Card("Models");
-            library.Children.Add(Label("Ollama server manages model storage",true,12));
+            library.Children.Add(Label(StorageLabel,true,12));
             foreach(var m in models)
             {
                 var info=Label(m.Display+"   "+m.Params+"   "+m.Quant+"    "+m.name,false,13);
@@ -211,19 +221,6 @@ partial class Atlas
                 library.Children.Add(Line(info,control));
             }
             if(models.Count==0) library.Children.Add(Label(online?"No models installed.":"Connect to Ollama to load your models."));
-            var download=Card("Download a model");
-            var tag=Field("llama3.2:1b");
-            var progress=Label("",true,12);
-            Button pull=null;
-            pull=Btn(pulling==null?"Download":"Stop",async()=>{
-                if(pulling!=null) { pulling.Cancel(); pull.Content="Download"; return; }
-                pull.Content="Stop";
-                await Pull(tag.Text,x=>progress.Text=x);
-                pull.Content="Download";
-                if(sheet.IsVisible && progress.Text=="Download complete") { Tab(0); }
-            });
-            pull.IsEnabled=online;
-            download.Children.Add(Line(tag,pull)); download.Children.Add(progress);
         }
         int selected=opt.Style;
         void Generation()
