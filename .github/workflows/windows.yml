@@ -7,8 +7,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'
       - run: dotnet build -c Release
@@ -19,11 +19,17 @@ jobs:
           try {
             Start-Sleep -Seconds 2
             if ($server.HasExited) { throw 'Mock server failed' }
-            $app = Start-Process bin/Release/net48/AtlasLite.exe -ArgumentList '--self-test' -PassThru
+            Copy-Item bin/Release/net48/AtlasLite.exe .
+            $app = Start-Process .\AtlasLite.exe -ArgumentList '--self-test' -PassThru
             if (!$app.WaitForExit(30000)) { $app.Kill(); throw 'Test timed out' }
             if ($app.ExitCode -ne 0) { Get-Content test-error.txt; throw 'Test failed' }
           } finally { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: AtlasLite-Windows
           path: bin/Release/net48/AtlasLite.exe
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Preview
+          path: '*.png'

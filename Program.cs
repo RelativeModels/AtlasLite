@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Net.Http;
 using System.Reflection;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -14,263 +12,236 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Threading;
 
-class Atlas
+partial class Atlas
 {
-    const string SmallModel = "llama3.2:1b";
-    readonly HttpClient http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
-    {
-        BaseAddress = new Uri("http://127.0.0.1:11434/api/"),
-        Timeout = Timeout.InfiniteTimeSpan
-    };
-    readonly JavaScriptSerializer json = new JavaScriptSerializer();
-    readonly List<object> history = new List<object>();
-    readonly Window window;
-    readonly Button send, setup, refresh, clear;
-    readonly TextBlock status, headline, subtitle;
-    readonly ComboBox models;
-    readonly TextBox draft;
-    readonly StackPanel messages, welcome;
-    readonly ScrollViewer scroll;
-    CancellationTokenSource active;
-    bool connected;
-    T Find<T>(string name) where T : class => window.FindName(name) as T ?? throw new Exception(name);
-    bool Ready => models.SelectedItem != null;
-
     [STAThread]
     static int Main(string[] args)
     {
+        AppDomain.CurrentDomain.AssemblyResolve += (_, e) =>
+        {
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(new AssemblyName(e.Name).Name + ".dll"))
+            {
+                if (s == null) return null;
+                using (var b = new MemoryStream()) { s.CopyTo(b); return Assembly.Load(b.ToArray()); }
+            }
+        };
         var app = new Application();
-        if (args.Contains("--self-test"))
+        bool test = args.Contains("--self-test");
+        try
+        {
+            var atlas = new Atlas(test);
+            atlas.window.Loaded += async (_, e) =>
+            {
+                if (test)
+                {
+                    try { await atlas.Check(); app.Shutdown(0); }
+                    catch (Exception ex) { File.WriteAllText("test-error.txt", ex.ToString()); app.Shutdown(1); }
+                }
+                else await atlas.Start();
+            };
+            return app.Run(atlas.window);
+        }
+        catch (Exception ex)
+        {
+            if (test) File.WriteAllText("test-error.txt", ex.ToString());
+            else MessageBox.Show(ex.Message, "Atlas");
+            return 1;
+        }
+    }
+
+    public class Preset
+    {
+        public string Name = "Custom", Prompt = "";
+        public override string ToString() => Name;
+    }
+
+    public class Options
+    {
+        public string Host = "http://127.0.0.1:11434", Model = "", Theme = "Dark", Sleep = "auto", Instructions = "";
+        public int Size = 16, Context, Limit = 2048, Style;
+        public bool Quick = true, Stats, Preload = true;
+        public double Temp = -1;
+        public List<Preset> Styles = new List<Preset> {
+            new Preset { Name="Default" },
+            new Preset { Name="Professional", Prompt="Use a professional tone. Organize the answer clearly and use precise language." },
+            new Preset { Name="Direct", Prompt="Lead with the answer. Be concise and concrete, and omit filler." },
+            new Preset { Name="Tutor", Prompt="Teach step by step. Explain the reasoning with a small example when helpful." }
+        };
+        public Dictionary<string,string> Evidence = new Dictionary<string,string>();
+    }
+    readonly string config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AtlasLite","settings.json");
+    readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 64000000 };
+    Options opt = new Options();
+    readonly bool testing;
+    readonly Window window;
+    readonly Button send, jump;
+    readonly TextBox draft;
+    readonly StackPanel messages;
+    readonly ScrollViewer scroll;
+    readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+    bool follow = true, closed;
+    int ticks;
+    T Find<T>(string name) where T : class => window.FindName(name) as T ?? throw new Exception(name);
+    Button B(string name) => Find<Button>(name);
+    TextBlock T(string name) => Find<TextBlock>(name);
+    void Show(string name, bool value) => Find<UIElement>(name).Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+    Brush ColorOf(string key) => (Brush)Application.Current.Resources[key];
+    void Save()
+    {
+        if (testing) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(config));
+            File.WriteAllText(config, json.Serialize(opt));
+        }
+        catch (Exception e) { T("Wake").Text = "Settings not saved"; T("Wake").ToolTip = e.Message; }
+    }
+
+    void Theme()
+    {
+        bool dark = opt.Theme == "Dark" || (opt.Theme == "System" &&
+            Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1),0));
+        void Set(string key,string d,string l) => Application.Current.Resources[key] =
+            new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? d : l));
+        Set("Base","#282828","#F6F6F6");
+        Set("Panel","#353535","#E9E9E9");
+        Set("Bubble","#3B3B3B","#E2E2E2");
+        Set("Ink","#F2F2F2","#202020");
+        Set("Muted","#ABABAB","#646464");
+        Set("Line","#484848","#D5D5D5");
+        Set("Accent","#88DEC4","#166B56");
+        Set("Sheet","#1C1C1C","#FAFAFA");
+        Set("Selected","#203F39","#DAEEE8");
+        draft.FontSize = T("Hint").FontSize = opt.Size;
+        T("StyleName").Text = opt.Styles[opt.Style].Name;
+    }
+
+    Atlas(bool test)
+    {
+        testing = test;
+        if (!testing && File.Exists(config))
         {
             try
             {
-                var test = new Atlas();
-                test.window.Loaded += async (_, e) =>
-                {
-                    try
-                    {
-                        await test.Scan();
-                        if (test.models.Items.Count != 1) throw new Exception(test.status.Text);
-                        test.draft.Text = "Hello";
-                        await test.Chat();
-                        if (test.history.Count != 2 || ((TextBox)test.messages.Children[3]).Text != "Hi!")
-                            throw new Exception(test.status.Text);
-                        test.Reset();
-                        if (test.messages.Children.Count != 0 || test.history.Count != 0) throw new Exception("Reset failed");
-                        app.Shutdown(0);
-                    }
-                    catch (Exception ex) { File.WriteAllText("test-error.txt", ex.ToString()); app.Shutdown(1); }
-                };
-                return app.Run(test.window);
+                var saved = json.Deserialize<Options>(File.ReadAllText(config));
+                if (saved.Styles.Count > saved.Style && saved.Style >= 0 && saved.Size >= 12 && saved.Size <= 32 && ValidHost(saved.Host)) opt = saved;
             }
-            catch (Exception ex) { File.WriteAllText("test-error.txt", ex.ToString()); return 1; }
+            catch { opt = new Options(); }
         }
-        var atlas = new Atlas();
-        atlas.window.Loaded += async (_, e) => await atlas.Scan();
-        return app.Run(atlas.window);
-    }
-
-    Atlas()
-    {
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
             window = (Window)XamlReader.Load(stream);
-        send = Find<Button>("Send");
-        setup = Find<Button>("Setup");
-        refresh = Find<Button>("Refresh");
-        clear = Find<Button>("NewChat");
-        status = Find<TextBlock>("Status");
-        headline = Find<TextBlock>("Headline");
-        subtitle = Find<TextBlock>("Subtitle");
-        models = Find<ComboBox>("Models");
-        draft = Find<TextBox>("Draft");
+        send = B("Send"); jump = B("Jump");
+        draft = Find<TextBox>("Draft"); scroll = Find<ScrollViewer>("Scroll");
         messages = Find<StackPanel>("Messages");
-        welcome = Find<StackPanel>("Welcome");
-        scroll = Find<ScrollViewer>("Scroll");
-        var hint = Find<TextBlock>("Hint");
-        draft.TextChanged += (_, e) => hint.Visibility = draft.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
-        refresh.Click += async (_, e) => await Scan();
-        send.Click += async (_, e) => { if (active != null) active.Cancel(); else await Chat(); };
-        setup.Click += async (_, e) =>
+        Theme();
+        for (int i=0;i<7;i++)
         {
-            if (connected) await Pull();
-            else
-            {
-                try { Process.Start(new ProcessStartInfo("https://ollama.com/download/windows") { UseShellExecute = true }); }
-                catch { status.Text = "Visit ollama.com/download/windows to install Ollama."; }
-            }
-        };
-        clear.Click += (_, e) => Reset();
-        window.PreviewKeyDown += async (_, e) =>
+            var dot = new System.Windows.Shapes.Ellipse { Width=9.4, Height=9.4 };
+            dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,"Muted");
+            double angle = i*Math.PI/3;
+            Canvas.SetLeft(dot,11.3+(i==6?0:10.6*Math.Cos(angle)));
+            Canvas.SetTop(dot,11.3+(i==6?0:10.6*Math.Sin(angle)));
+            Find<Canvas>("Rosette").Children.Add(dot);
+        }
+        draft.TextChanged += (_,e) => Update();
+        send.Click += async (_,e) => { if (reply != null) reply.Cancel(); else await Submit(); };
+        B("NewChat").Click += (_,e) => Reset();
+        B("CancelEdit").Click += (_,e) => ClearDraft();
+        B("Setup").Click += (_,e) => Settings();
+        B("Prefs").Click += (_,e) => Settings();
+        B("Models").Click += (_,e) => Picker();
+        B("StyleChoice").Click += (_,e) =>
         {
-            if (e.Key == Key.N && Keyboard.Modifiers == ModifierKeys.Control && active == null) Reset();
-            if (e.Key == Key.Escape && active != null) active.Cancel();
-            if (draft.IsKeyboardFocusWithin && e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+            var menu = new ContextMenu { PlacementTarget=B("StyleChoice"), Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var p in opt.Styles)
             {
-                e.Handled = true;
-                await Chat();
+                var item = new MenuItem { Header=p.Name, IsChecked=p==opt.Styles[opt.Style] };
+                item.Click += (s,a) => { opt.Style=opt.Styles.IndexOf(p); T("StyleName").Text=p.Name; Save(); };
+                menu.Items.Add(item);
             }
+            menu.IsOpen=true;
         };
-        window.Closed += (_, e) => active?.Cancel();
+        B("Attach").Click += (_,e) =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect=true, Title="Attach files" };
+            if (dialog.ShowDialog(window)==true) Attach(dialog.FileNames);
+        };
+        window.PreviewDragOver += (_,e) =>
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop)) { e.Effects=DragDropEffects.Copy; e.Handled=true; }
+        };
+        window.PreviewDrop += (_,e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files) { e.Handled=true; Attach(files); }
+        };
+        jump.Click += (_,e) => Bottom();
+        scroll.PreviewMouseWheel += (_,e) => { if(e.Delta>0) follow=false; };
+        scroll.ScrollChanged += (_,e) =>
+        {
+            if (e.OriginalSource!=scroll) return;
+            if (scroll.ScrollableHeight-scroll.VerticalOffset<=3) { follow=true; Show("Jump",false); }
+            else if (e.VerticalChange<0 && e.ExtentHeightChange==0) follow=false;
+            if(e.ExtentHeightChange>0 && follow) scroll.ScrollToEnd();
+        };
+        window.PreviewKeyDown += async (_,e) =>
+        {
+            if (e.Key==Key.Escape) { if(reply!=null) reply.Cancel(); else if(edit>=0) ClearDraft(); }
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+            {
+                switch (e.Key)
+                {
+                    case Key.N: Reset(); break;
+                    case Key.OemComma: Settings(); break;
+                    case Key.Add: case Key.OemPlus: Resize(opt.Size+2); break;
+                    case Key.Subtract: case Key.OemMinus: Resize(opt.Size-2); break;
+                    case Key.D0: case Key.NumPad0: Resize(16); break;
+                    default: return;
+                }
+                e.Handled=true;
+            }
+            if (draft.IsKeyboardFocusWithin && e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.None)
+            { e.Handled=true; await Submit(); }
+        };
+        window.Closed += (_,e) => { closed=true; timer.Stop(); reply?.Cancel(); warming?.Cancel(); pulling?.Cancel(); Save(); };
+        timer.Tick += async (_,e) =>
+        {
+            ticks++;
+            Waiting();
+            if (ticks%5==0) await Running();
+            if (ticks%20==0 && reply==null && pulling==null) await Scan();
+        };
+        Update();
     }
-
-    void Reset()
+    async Task Start()
     {
-        messages.Children.Clear();
-        history.Clear();
-        draft.Clear();
-        welcome.Visibility = Visibility.Visible;
-        if (Ready) status.Text = "Enter to send   ·   Shift+Enter for a new line";
         draft.Focus();
+        await Scan(true);
+        if(!closed) timer.Start();
     }
-
-    void Busy(bool busy)
+    void Resize(int size)
     {
-        refresh.IsEnabled = clear.IsEnabled = models.IsEnabled = setup.IsEnabled = !busy;
-        send.Content = busy ? "Stop" : "Send";
-        send.IsEnabled = busy || Ready;
-        if (!busy) { active.Dispose(); active = null; draft.Focus(); }
+        opt.Size=Math.Min(32,Math.Max(12,size));
+        Theme(); Save(); Render();
     }
-
-    async Task Scan()
+    void Bottom() { follow=true; Show("Jump",false); scroll.ScrollToEnd(); }
+    void Update()
     {
-        if (active != null) return;
-        active = new CancellationTokenSource(5000);
-        Busy(true);
-        status.Text = "Looking for Ollama…";
-        var previous = models.SelectedItem;
-        models.Items.Clear();
-        connected = false;
-        try
-        {
-            using (var r = await http.GetAsync("tags", active.Token))
-            {
-                r.EnsureSuccessStatusCode();
-                var data = json.Deserialize<Dictionary<string, object>[]>(json.Serialize(
-                    json.Deserialize<Dictionary<string, object>>(await r.Content.ReadAsStringAsync())["models"]));
-                foreach (var entry in data)
-                {
-                    string name = (string)entry["name"];
-                    if (name.IndexOf("cloud", StringComparison.OrdinalIgnoreCase) < 0) models.Items.Add(name);
-                }
-                connected = true;
-                if (models.Items.Count > 0)
-                    models.SelectedItem = previous != null && models.Items.Contains(previous) ? previous : models.Items[0];
-            }
-        }
-        catch (Exception) { models.Items.Clear(); }
-        headline.Text = Ready ? "How can I help?" : connected ? "Choose your first model" : "Connect to Ollama";
-        subtitle.Text = Ready ? "New chat or closing Atlas clears this conversation." :
-            connected ? "Download Llama 3.2 1B (about 1.3 GB), or add a model in Ollama and refresh." :
-            "Install and open Ollama on this PC, then click ↻ above.";
-        setup.Content = connected ? "Download Llama 3.2 1B" : "Get Ollama for Windows";
-        setup.Visibility = Ready ? Visibility.Collapsed : Visibility.Visible;
-        if (!Ready) welcome.Visibility = Visibility.Visible;
-        messages.Visibility = Ready ? Visibility.Visible : Visibility.Collapsed;
-        if (Ready && messages.Children.Count > 0) welcome.Visibility = Visibility.Collapsed;
-        status.Text = Ready ? "Enter to send   ·   Shift+Enter for a new line" :
-            connected ? "No local models found." : "Ollama is unavailable. Open it and refresh.";
-        Busy(false);
-    }
-
-    TextBox Add(string author, string text)
-    {
-        welcome.Visibility = Visibility.Collapsed;
-        messages.Children.Add(new TextBlock { Text = author, FontWeight = FontWeights.SemiBold,
-            Foreground = author == "Atlas" ? Brushes.Aquamarine : Brushes.LightGray, Margin = new Thickness(2,14,0,6) });
-        var block = new TextBox { Text = text, IsReadOnly = true, BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent, Foreground = Brushes.WhiteSmoke, FontSize = 16,
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,0,0,10) };
-        messages.Children.Add(block);
-        scroll.ScrollToEnd();
-        return block;
-    }
-
-    async Task Stream(string path, object payload, Action<Dictionary<string,object>> receive)
-    {
-        using (var request = new HttpRequestMessage(HttpMethod.Post, path))
-        {
-            request.Content = new StringContent(json.Serialize(payload), Encoding.UTF8, "application/json");
-            using (var result = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, active.Token))
-            using (var registration = active.Token.Register(result.Dispose))
-            using (var reader = new StreamReader(await result.Content.ReadAsStreamAsync()))
-            {
-                string line;
-                while ((line = await reader.ReadLineAsync()) != null)
-                {
-                    active.Token.ThrowIfCancellationRequested();
-                    if (line.Length == 0) continue;
-                    var item = json.Deserialize<Dictionary<string, object>>(line);
-                    if (item.ContainsKey("error")) throw new Exception(item["error"].ToString());
-                    result.EnsureSuccessStatusCode();
-                    receive(item);
-                    if (item.TryGetValue("done", out var done) && Equals(done,true)) return;
-                    if (path == "pull" && Equals(item["status"], "success")) return;
-                }
-                throw new IOException("Ollama ended the connection early.");
-            }
-        }
-    }
-
-    async Task Pull()
-    {
-        active = new CancellationTokenSource(TimeSpan.FromHours(2));
-        Busy(true);
-        status.Text = "Starting download…";
-        try
-        {
-            await Stream("pull", new { model = SmallModel, stream = true }, item =>
-            {
-                status.Text = (string)item["status"];
-                if (item.ContainsKey("completed") && item.ContainsKey("total"))
-                    status.Text += "  " + (Convert.ToDouble(item["completed"]) / Convert.ToDouble(item["total"])).ToString("P0");
-            });
-        }
-        catch (Exception ex)
-        {
-            status.Text = active.IsCancellationRequested ? "Download stopped." : "Download failed. " + ex.Message;
-            return;
-        }
-        finally { Busy(false); }
-        await Scan();
-    }
-
-    async Task Chat()
-    {
-        string question = draft.Text.Trim();
-        if (!Ready || active != null || question.Length == 0) return;
-        var user = new { role = "user", content = question };
-        active = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        Busy(true);
-        draft.Clear();
-        Add("You", question);
-        var answer = Add("Atlas", "");
-        status.Text = "Waiting for Ollama…";
-        try
-        {
-            await Stream("chat", new { model = (string)models.SelectedItem, messages = history.Concat(new[] { user }).ToArray(),
-                stream = true, options = new { num_predict = 2048 } }, item =>
-            {
-                var message = (Dictionary<string, object>)item["message"];
-                var chunk = (string)message["content"];
-                if (string.IsNullOrEmpty(chunk)) return;
-                bool follow = scroll.ScrollableHeight - scroll.VerticalOffset < 45;
-                answer.AppendText(chunk);
-                status.Text = "Replying…";
-                if (follow) scroll.ScrollToEnd();
-            });
-            if (answer.Text.Length == 0) throw new Exception("Empty reply. Try a different model.");
-            history.Add(user);
-            history.Add(new { role = "assistant", content = answer.Text });
-            if (history.Count > 24) history.RemoveRange(0,2);
-            status.Text = "Enter to send   ·   Shift+Enter for a new line";
-        }
-        catch (Exception ex)
-        {
-            status.Text = active.IsCancellationRequested ? "Reply stopped or timed out." : "Couldn’t finish. " + ex.Message;
-            if (answer.Text.Length == 0) answer.Text = "(No reply)";
-            if (draft.Text == "") draft.Text = question;
-        }
-        finally { Busy(false); }
+        bool busy=reply!=null;
+        Show("Hint",draft.Text.Length==0);
+        Show("Arrow",!busy); Show("Stop",busy);
+        Show("Welcome",turns.Count==0);
+        Show("EditBar",edit>=0);
+        send.IsEnabled=busy || (Ready && (draft.Text.Trim().Length>0 || files.Count>0));
+        send.ToolTip=busy?"Stop":"Send";
+        System.Windows.Automation.AutomationProperties.SetName(send,(string)send.ToolTip);
+        B("Models").IsEnabled=!busy;
+        Show("Setup",!Ready && !scanning);
+        T("Status").Text=warming!=null?"Waking model…":scanning&&!online?"Connecting to Ollama…":"";
+        Show("Status",T("Status").Text!="");
+        T("Wake").Text=warming!=null?"Waking…":"";
+        T("Headline").Text=warming!=null?"Waking model…":"What’s on your mind?";
+        if (warming!=null) Show("Status",false);
     }
 }

@@ -1,56 +1,88 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Atlas Lite" Width="860" Height="720" MinWidth="500" MinHeight="440"
- Background="#191B1D" Foreground="#F6F7F7" FontFamily="Segoe UI" FontSize="14" WindowStartupLocation="CenterScreen">
+ Title="Atlas" Width="1050" Height="720" MinWidth="740" MinHeight="530"
+ Background="{DynamicResource Base}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="14"
+ WindowStartupLocation="CenterScreen" AllowDrop="True" UseLayoutRounding="True">
  <Window.Resources>
   <Style TargetType="Button">
-   <Setter Property="Background" Value="#303437"/>
-   <Setter Property="Foreground" Value="#F6F7F7"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
    <Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Padding" Value="15,9"/>
+   <Setter Property="Padding" Value="6,4"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+      <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="12" Padding="{TemplateBinding Padding}">
        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Opacity" Value="0.8"/></Trigger>
-       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value="0.5"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".68"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".35"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
    </Setter>
   </Style>
  </Window.Resources>
- <DockPanel Margin="22,18">
-  <DockPanel DockPanel.Dock="Top" LastChildFill="False">
-   <TextBlock FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center">Atlas <Run Foreground="#BFEBD7">Lite</Run></TextBlock>
-   <Button DockPanel.Dock="Right" Name="NewChat" Content="+  New chat" ToolTip="Ctrl+N"/>
-   <Button DockPanel.Dock="Right" Name="Refresh" Content="↻" FontSize="19" Padding="12,3" Margin="8,0" ToolTip="Refresh models" AutomationProperties.Name="Refresh models"/>
-   <ComboBox DockPanel.Dock="Right" Name="Models" Width="160" Padding="8,6" VerticalContentAlignment="Center" ToolTip="Ollama model"/>
-  </DockPanel>
-  <TextBlock DockPanel.Dock="Bottom" Name="Status" Foreground="#BCC3C5" TextWrapping="Wrap" Margin="2,10,0,0" FontSize="13" TextAlignment="Center"/>
-  <Border DockPanel.Dock="Bottom" CornerRadius="18" Padding="15,12" Background="#282C2F" BorderBrush="#41474B" BorderThickness="1">
-   <DockPanel>
-    <Button DockPanel.Dock="Right" Name="Send" Content="Send" Background="#BFEBD7" Foreground="#15271F" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
-    <Grid Margin="0,6,12,6">
-     <TextBlock Name="Hint" Foreground="#ACB4B9" FontSize="16" Text="Message Atlas…" IsHitTestVisible="False"/>
-     <TextBox Name="Draft" Background="Transparent" FontSize="16" BorderThickness="0" Foreground="White" CaretBrush="White"
-      TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="136" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Message"/>
-    </Grid>
+ <DockPanel>
+  <Border DockPanel.Dock="Top" Height="52" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="20,0">
+   <DockPanel VerticalAlignment="Center" LastChildFill="False">
+    <Button Name="NewChat" ToolTip="New chat (Ctrl+N)" AutomationProperties.Name="New chat">
+     <Path Data="M10,3 H3 Q1,3 1,5 V16 Q1,18 3,18 H14 Q16,18 16,16 V9 M7,12 L8,9 L16,1 L18,3 L10,11 Z" Stroke="{DynamicResource Ink}" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+    </Button>
+    <Button Name="Models" ToolTip="Choose a model">
+     <StackPanel Orientation="Horizontal">
+      <TextBlock Name="Model" FontWeight="SemiBold" Text="Choose model" TextTrimming="CharacterEllipsis" MaxWidth="210"/>
+      <TextBlock Name="Params" Foreground="{DynamicResource Muted}" Margin="7,1,7,0" FontSize="13"/>
+      <Path Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource Muted}" StrokeThickness="1.5" VerticalAlignment="Center"/>
+     </StackPanel>
+    </Button>
+    <TextBlock Name="Vision" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" FontFamily="Segoe MDL2 Assets" ToolTip="Vision model"/>
+    <TextBlock Name="Wake" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Muted}"/>
+    <Button DockPanel.Dock="Right" Name="Prefs" Content="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17" Margin="8,0,0,0" ToolTip="Settings (Ctrl+,)" AutomationProperties.Name="Settings"/>
+    <Button DockPanel.Dock="Right" Name="StyleChoice" Background="{DynamicResource Bubble}" Padding="11,5" ToolTip="Response style">
+     <StackPanel Orientation="Horizontal">
+      <Path Stroke="{DynamicResource Muted}" StrokeThickness="1.2" VerticalAlignment="Center" StrokeLineJoin="Round" Data="M2,1 H13 Q15,1 15,3 V9 Q15,11 13,11 H7 L3,14 V11 H2 Q0,11 0,9 V3 Q0,1 2,1 M3,4 H12 M3,7 H9"/>
+      <TextBlock Name="StyleName" Text="Default" MaxWidth="130" TextTrimming="CharacterEllipsis" Margin="7,0,0,0" FontSize="13" FontWeight="Medium"/>
+     </StackPanel>
+    </Button>
    </DockPanel>
   </Border>
-  <Grid Margin="0,14">
-   <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto">
-    <StackPanel Name="Messages" MaxWidth="760" Margin="6,0,10,6"/>
+  <Border Name="Composer" DockPanel.Dock="Bottom" CornerRadius="21" Padding="12" Margin="28,0,28,14" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+   <StackPanel>
+    <DockPanel Name="EditBar" Visibility="Collapsed">
+     <Button Name="CancelEdit" DockPanel.Dock="Right" Content="Cancel"/>
+     <TextBlock Text="Editing message · sending replaces later replies" FontSize="12" VerticalAlignment="Center"/>
+    </DockPanel>
+    <WrapPanel Name="Files"/>
+    <Grid Margin="5,3,5,6">
+     <TextBlock Name="Hint" Foreground="{DynamicResource Muted}" Text="Message Atlas" IsHitTestVisible="False" Margin="2,0,0,0"/>
+     <TextBox Name="Draft" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" MinLines="1" MaxLines="6" Padding="0" MinHeight="28"
+      TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Message Atlas"/>
+    </Grid>
+    <DockPanel LastChildFill="False">
+     <Button Name="Attach" ToolTip="Attach files" Content="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="16" AutomationProperties.Name="Attach files"/>
+     <Button DockPanel.Dock="Right" Name="Send" Width="30" Height="30" Padding="0" IsEnabled="False">
+      <Grid>
+       <Ellipse Width="30" Height="30" Fill="{DynamicResource Ink}"/>
+       <Path Name="Arrow" Data="M8,15 V1 M2,7 L8,1 L14,7" Stroke="{DynamicResource Base}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       <Rectangle Name="Stop" Width="11" Height="11" Fill="{DynamicResource Base}" RadiusX="2" RadiusY="2" Visibility="Collapsed"/>
+      </Grid>
+     </Button>
+    </DockPanel>
+   </StackPanel>
+  </Border>
+  <Grid>
+   <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
+    <StackPanel Name="Messages" Margin="28,24,28,0"/>
    </ScrollViewer>
    <StackPanel Name="Welcome" VerticalAlignment="Center" HorizontalAlignment="Center">
-    <Path Stroke="#BFEBD7" StrokeThickness="4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" Data="M3,47 L28,5 Q31,0 34,5 L59,47 M13,39 L49,39"/>
-    <TextBlock Name="Headline" FontSize="27" FontWeight="SemiBold" Text="How can I help?" Margin="0,20,0,8" TextAlignment="Center"/>
-    <TextBlock Name="Subtitle" Foreground="#BEC6CA" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="390"/>
-    <Button Name="Setup" Visibility="Collapsed" Margin="0,18,0,0" HorizontalAlignment="Center" Background="#BFEBD7" Foreground="#15271F"/>
+    <Canvas Width="32" Height="32" Name="Rosette"/>
+    <TextBlock Name="Headline" FontSize="33" FontWeight="Medium" Text="What’s on your mind?" Margin="0,12,0,0" TextAlignment="Center"/>
+    <TextBlock Name="Status" Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="440" Text="Connecting to Ollama…"/>
+    <Button Name="Setup" Visibility="Collapsed" Background="{DynamicResource Bubble}" Margin="0,16,0,0" Padding="13,6" HorizontalAlignment="Center" Content="Ollama setup"/>
    </StackPanel>
+   <Button Name="Jump" Content="↓   Jump to latest" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="{DynamicResource Bubble}" Padding="12,6" Margin="0,0,0,10"/>
   </Grid>
  </DockPanel>
 </Window>
