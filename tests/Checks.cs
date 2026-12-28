@@ -23,13 +23,39 @@ partial class Atlas
     async Task Check()
     {
         void Assert(bool ok,string why) { if(!ok) throw new Exception(why); }
+        System.Collections.Generic.IEnumerable<Button> Buttons(DependencyObject root)
+        {
+            if(root is Button b) yield return b;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+                foreach(var child in Buttons(VisualTreeHelper.GetChild(root,i))) yield return child;
+        }
         string live=Environment.GetEnvironmentVariable("ATLAS_TEST_MODEL");
         if(live=="smollm2:135m")
         {
-            string path=Path.Combine(Path.GetTempPath(),"Atlas Windows Test","Models");
-            SelectFolder(path);
+            string second=Drives().First(d=>d.Name!=Path.GetPathRoot(config)).Name;
+            Exception problem=null;
+            _ = window.Dispatcher.BeginInvoke(new Action(async()=>{
+                var dialog=window.OwnedWindows.Cast<Window>().First();
+                try
+                {
+                    Buttons(dialog).First(b=>Equals(b.Tag,second)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Shot(dialog,"selected");
+                    Buttons(dialog).First(b=>b.Name=="Continue").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                catch(Exception ex) { problem=ex; }
+                finally { if(dialog.IsVisible) dialog.Close(); }
+            }),DispatcherPriority.ApplicationIdle);
+            bool chosen=Storage(window);
+            if(problem!=null) throw problem;
+            Assert(chosen && Path.GetPathRoot(opt.Folder)==second,"Second drive selection failed");
+            string path=opt.Folder;
             await Install();
             Assert(online && Managed,"Runtime setup: "+setupStatus+" "+serverError);
+            _ = window.Dispatcher.BeginInvoke(new Action(async()=>{
+                var dialog=window.OwnedWindows.Cast<Window>().First();
+                await Shot(dialog,"library"); dialog.Close();
+            }),DispatcherPriority.ApplicationIdle);
+            Downloads();
             string progress="";
             await Pull(live,x=>progress=x);
             Assert(Ready && opt.Model==live,progress);
@@ -38,8 +64,12 @@ partial class Atlas
             Assert(turns.Count==2 && !turns[1].Failed && turns[1].Text.Length>0,turns.LastOrDefault()?.Note??"No reply");
             await Shot(window,"live");
             Assert(Directory.EnumerateFiles(Path.Combine(path,"blobs")).Any(),"Model saved outside selection");
-            StopServer();
-            online=false;
+            string saved=json.Serialize(opt);
+            opt.DriveId="different-volume";
+            DriveCheck();
+            Assert(!online && !Available && owned==null,"Drive mismatch did not stop server");
+            try { var endpoint=Endpoint; throw new Exception("Wrong volume allowed"); } catch(IOException) { }
+            opt=json.Deserialize<Options>(saved);
             await Scan(true);
             Assert(Ready,"Restart did not reuse model folder: "+serverError);
             await wakeTask;
@@ -54,7 +84,7 @@ partial class Atlas
         Exception failure=null;
         void Dialog(Action open,string name)
         {
-            window.Dispatcher.BeginInvoke(new Action(async()=>{
+            _ = window.Dispatcher.BeginInvoke(new Action(async()=>{
                 var dialog=window.OwnedWindows.Cast<Window>().First();
                 try
                 {

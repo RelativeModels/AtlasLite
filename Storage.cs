@@ -84,7 +84,7 @@ partial class Atlas
     }
     bool Storage(Window owner)
     {
-        var sheet=Sheet("Model storage",650,526); sheet.Owner=owner;
+        var sheet=Sheet("Model storage",650,490); sheet.Owner=owner;
         var root=new StackPanel { Margin=new Thickness(25,18,25,12) };
         sheet.Content=root;
         var title=Label("Where should Atlas keep your models?",false,23);
@@ -110,7 +110,7 @@ partial class Atlas
         root.Children.Add(Label("Choose an existing Ollama models folder to reuse it. Switching folders leaves previous files in place.",true,12));
         bool install=Installed()==null;
         string amount=Arm?"468 MB":"1.8 GB";
-        note.Text=install?"Continue downloads and verifies Ollama ("+amount+") on this PC.":"Atlas will start Ollama automatically.";
+        note.Text=install?"Atlas will download and verify Ollama ("+amount+") on this PC.":"Atlas will start Ollama automatically.";
         if(!Available) note.Text="Reconnect the model drive or choose another folder.";
         note.Margin=new Thickness(0,12,0,8); root.Children.Add(note);
         var save=Btn(install?"Continue and download Ollama":"Continue",()=>{
@@ -118,12 +118,14 @@ partial class Atlas
             {
                 if(!Local && (turns.Count>0 || files.Count>0 || draft.Text!="") &&
                     MessageBox.Show(sheet,"Switching to local models clears this chat. Continue?","Atlas",MessageBoxButton.YesNo)!=MessageBoxResult.Yes) return;
+                if(!Available && path.Text==opt.Folder && Volume(path.Text)!=opt.DriveId)
+                    throw new IOException("The original drive is missing. Reconnect it or select another folder.");
                 SelectFolder(path.Text);
                 sheet.DialogResult=true;
             }
             catch(Exception ex) { note.Text=ex.Message; }
         });
-        save.Background=ColorOf("Accent"); save.Foreground=ColorOf("Sheet"); save.FontWeight=FontWeights.SemiBold;
+        save.Name="Continue"; save.Background=ColorOf("Accent"); save.Foreground=ColorOf("Sheet"); save.FontWeight=FontWeights.SemiBold;
         root.Children.Add(Line(Label(""),Row(Btn("Cancel",sheet.Close),save)));
         void Draw()
         {
@@ -143,7 +145,7 @@ partial class Atlas
                     var titleRow=Label((current?"✓    ":"      ")+label+"  ("+drive.Name.TrimEnd('\\')+")",false,14);
                     titleRow.TextWrapping=TextWrapping.NoWrap; titleRow.TextTrimming=TextTrimming.CharacterEllipsis;
                     var info=Line(titleRow,Label(Free(drive),true,13));
-                    b.Content=info;
+                    b.Content=info; b.Tag=drive.Name;
                     b.SizeChanged+=(_,e)=>info.Width=Math.Max(20,b.ActualWidth-30);
                     b.Background=ColorOf(current?"Selected":"Base");
                     b.Margin=new Thickness(0,2,6,2); b.Padding=new Thickness(10,6,10,6);
