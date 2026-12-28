@@ -1,0 +1,56 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Atlas Lite" Width="860" Height="720" MinWidth="500" MinHeight="440"
+ Background="#191B1D" Foreground="#F6F7F7" FontFamily="Segoe UI" FontSize="14" WindowStartupLocation="CenterScreen">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Background" Value="#303437"/>
+   <Setter Property="Foreground" Value="#F6F7F7"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="15,9"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Opacity" Value="0.8"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value="0.5"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </Window.Resources>
+ <DockPanel Margin="22,18">
+  <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+   <TextBlock FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center">Atlas <Run Foreground="#BFEBD7">Lite</Run></TextBlock>
+   <Button DockPanel.Dock="Right" Name="NewChat" Content="+  New chat" ToolTip="Ctrl+N"/>
+   <Button DockPanel.Dock="Right" Name="Refresh" Content="↻" FontSize="19" Padding="12,3" Margin="8,0" ToolTip="Refresh models" AutomationProperties.Name="Refresh models"/>
+   <ComboBox DockPanel.Dock="Right" Name="Models" Width="160" Padding="8,6" VerticalContentAlignment="Center" ToolTip="Ollama model"/>
+  </DockPanel>
+  <TextBlock DockPanel.Dock="Bottom" Name="Status" Foreground="#BCC3C5" TextWrapping="Wrap" Margin="2,10,0,0" FontSize="13" TextAlignment="Center"/>
+  <Border DockPanel.Dock="Bottom" CornerRadius="18" Padding="15,12" Background="#282C2F" BorderBrush="#41474B" BorderThickness="1">
+   <DockPanel>
+    <Button DockPanel.Dock="Right" Name="Send" Content="Send" Background="#BFEBD7" Foreground="#15271F" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
+    <Grid Margin="0,6,12,6">
+     <TextBlock Name="Hint" Foreground="#ACB4B9" FontSize="16" Text="Message Atlas…" IsHitTestVisible="False"/>
+     <TextBox Name="Draft" Background="Transparent" FontSize="16" BorderThickness="0" Foreground="White" CaretBrush="White"
+      TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="136" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Message"/>
+    </Grid>
+   </DockPanel>
+  </Border>
+  <Grid Margin="0,14">
+   <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto">
+    <StackPanel Name="Messages" MaxWidth="760" Margin="6,0,10,6"/>
+   </ScrollViewer>
+   <StackPanel Name="Welcome" VerticalAlignment="Center" HorizontalAlignment="Center">
+    <Path Stroke="#BFEBD7" StrokeThickness="4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" Data="M3,47 L28,5 Q31,0 34,5 L59,47 M13,39 L49,39"/>
+    <TextBlock Name="Headline" FontSize="27" FontWeight="SemiBold" Text="How can I help?" Margin="0,20,0,8" TextAlignment="Center"/>
+    <TextBlock Name="Subtitle" Foreground="#BEC6CA" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="390"/>
+    <Button Name="Setup" Visibility="Collapsed" Margin="0,18,0,0" HorizontalAlignment="Center" Background="#BFEBD7" Foreground="#15271F"/>
+   </StackPanel>
+  </Grid>
+ </DockPanel>
+</Window>

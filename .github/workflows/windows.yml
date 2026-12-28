@@ -1,0 +1,29 @@
+name: Windows
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build -c Release
+      - name: Open Atlas and test chat against simulated Ollama
+        shell: pwsh
+        run: |
+          $server = Start-Process python -ArgumentList 'tests/mock.py' -PassThru
+          try {
+            Start-Sleep -Seconds 2
+            if ($server.HasExited) { throw 'Mock server failed' }
+            $app = Start-Process bin/Release/net48/AtlasLite.exe -ArgumentList '--self-test' -PassThru
+            if (!$app.WaitForExit(30000)) { $app.Kill(); throw 'Test timed out' }
+            if ($app.ExitCode -ne 0) { Get-Content test-error.txt; throw 'Test failed' }
+          } finally { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AtlasLite-Windows
+          path: bin/Release/net48/AtlasLite.exe
